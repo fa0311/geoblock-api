@@ -88,17 +88,6 @@ type ipEntry struct {
 	Failure int
 }
 
-func (e ipEntry) String() string {
-	switch e.Failure {
-	case failureTimeout:
-		return fmt.Sprintf("{lookup timeout %s}", e.Timestamp)
-	case failureGeneric:
-		return fmt.Sprintf("{lookup failure %s}", e.Timestamp)
-	default:
-		return fmt.Sprintf("{%s %s}", e.Country, e.Timestamp)
-	}
-}
-
 // CreateConfig creates the default plugin configuration.
 func CreateConfig() *Config {
 	return &Config{}
@@ -141,7 +130,10 @@ type GeoBlock struct {
 
 // New created a new GeoBlock plugin.
 func New(ctx context.Context, next http.Handler, config *Config, name string) (http.Handler, error) {
-	gob.Register(ipEntry{})
+	// The fixed name keeps caches written before the Failure field was added
+	// readable. ipEntry must not have methods: under yaegi they turn it into an
+	// interpreter wrapper type that gob cannot encode.
+	gob.RegisterName("struct { Country string; Timestamp time.Time }", ipEntry{})
 	infoLogger := buildLogger()
 
 	if err := validateConfig(config); err != nil {
@@ -460,7 +452,7 @@ func (a *GeoBlock) allowDenyCachedRequestIP(requestIPAddr *net.IP, req *http.Req
 	}
 
 	if a.logAPIRequests {
-		a.infoLogger.Printf("%s: [%s] loaded from database: %s", a.name, requestIPAddr, entry)
+		a.infoLogger.Printf("%s: [%s] loaded from database: %+v", a.name, requestIPAddr, entry)
 	}
 
 	// check if existing entry is older than the configured cache TTL, if so update the entry
@@ -571,7 +563,7 @@ func (a *GeoBlock) cachedRequestIP(requestIPAddr *net.IP, req *http.Request) (bo
 	}
 
 	if a.logAPIRequests {
-		a.infoLogger.Printf("%s: [%s] Loaded from database: %s", a.name, ipAddressString, entry)
+		a.infoLogger.Printf("%s: [%s] Loaded from database: %+v", a.name, ipAddressString, entry)
 	}
 
 	// check if existing entry is older than the configured cache TTL, if so update the entry
@@ -660,7 +652,7 @@ func (a *GeoBlock) createNewIPEntry(req *http.Request, ipAddressString string) (
 	a.ipDatabasePersistence.MarkDirty() // new entry in the cache
 
 	if a.logAPIRequests {
-		a.infoLogger.Printf("%s: [%s] added to database: %s", a.name, ipAddressString, entry)
+		a.infoLogger.Printf("%s: [%s] added to database: %+v", a.name, ipAddressString, entry)
 	}
 
 	return entry, nil
